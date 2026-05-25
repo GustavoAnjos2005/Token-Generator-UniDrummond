@@ -1,26 +1,95 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 
+// Função Haversine no frontend para feedback imediato
+function getDistance(lat1: number, lon1: number, lat2: number, lon2: number) {
+  const R = 6371; // km
+  const dLat = (lat2 - lat1) * (Math.PI / 180);
+  const dLon = (lon2 - lon1) * (Math.PI / 180);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * (Math.PI / 180)) *
+      Math.cos(lat2 * (Math.PI / 180)) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
 export default function EmitirSenha() {
-  const [senha, setSenha] = useState<any>(null);
   const [carregando, setCarregando] = useState<string | null>(null);
+  const [errorLocalizacao, setErrorLocalizacao] = useState<string | null>(null);
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [verificandoLocal, setVerificandoLocal] = useState(true);
+  const router = useRouter();
+
+  // Coordenadas base
+  const targetLat = -23.50799;
+  const targetLng = -46.49553;
+
+  useEffect(() => {
+    if (!navigator.geolocation) {
+      setErrorLocalizacao("Geolocalização não é suportada pelo seu navegador.");
+      setVerificandoLocal(false);
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const userLat = pos.coords.latitude;
+        const userLng = pos.coords.longitude;
+        const distance = getDistance(targetLat, targetLng, userLat, userLng);
+        
+        if (distance > 3) { // 3 km
+          setErrorLocalizacao("Você precisa estar num raio de 3km do local de atendimento para emitir uma senha.");
+        } else {
+          setCoords({ lat: userLat, lng: userLng });
+        }
+        setVerificandoLocal(false);
+      },
+      (err) => {
+        setErrorLocalizacao("Não foi possível obter sua localização. Permita o acesso ao GPS para emitir uma senha.");
+        setVerificandoLocal(false);
+      },
+      { enableHighAccuracy: true }
+    );
+  }, []);
 
   async function emitir(servico: string) {
+    if (!coords) return;
+    
     setCarregando(servico);
-    const res = await fetch("/api/senhas", {
-      method: "POST",
-      body: JSON.stringify({ servico }),
-    });
-    const data = await res.json();
-    setSenha({ ...data, servico });
-    setCarregando(null);
-  }
+    setErrorLocalizacao(null);
 
-  function novaSenha() {
-    setSenha(null);
+    try {
+      const res = await fetch("/api/senhas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ 
+          servico,
+          latitude: coords.lat,
+          longitude: coords.lng
+        }),
+      });
+      
+      const data = await res.json();
+      
+      if (!res.ok) {
+        setErrorLocalizacao(data.error || "Erro ao emitir senha.");
+        setCarregando(null);
+        return;
+      }
+
+      // Redireciona para acompanhamento individual
+      router.push("/minha-senha");
+    } catch (err) {
+      setErrorLocalizacao("Erro de conexão ao emitir senha.");
+      setCarregando(null);
+    }
   }
 
   const servicos = [
@@ -53,7 +122,6 @@ export default function EmitirSenha() {
     },
   ];
 
-  // Ícone do header: documento com "+"
   const iconHeader = (
     <>
       <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
@@ -64,42 +132,31 @@ export default function EmitirSenha() {
   );
 
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        backgroundColor: "#f3f4f6",
-        fontFamily: "'Segoe UI', system-ui, sans-serif",
-        display: "flex",
-        flexDirection: "column",
-      }}
-    >
-      <Header
-        titulo="Emitir Senha"
-        subtitulo="Selecione o serviço desejado"
-        icon={iconHeader}
-      />
+    <div style={{ minHeight: "100vh", backgroundColor: "#f3f4f6", fontFamily: "'Segoe UI', system-ui, sans-serif", display: "flex", flexDirection: "column" }}>
+      <Header titulo="Emitir Senha" subtitulo="Selecione o serviço desejado" icon={iconHeader} />
 
-      <main
-        style={{
-          maxWidth: "720px",
-          margin: "0 auto",
-          padding: "32px 16px",
-          width: "100%",
-          flex: 1,
-        }}
-      >
-        {!senha ? (
+      <main style={{ maxWidth: "720px", margin: "0 auto", padding: "32px 16px", width: "100%", flex: 1 }}>
+        {verificandoLocal ? (
+          <div style={{ textAlign: "center", padding: "40px" }}>
+            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#6b7280" strokeWidth="2" style={{ animation: "spin 1s linear infinite", margin: "0 auto 16px" }}>
+              <path d="M21 12a9 9 0 11-6.219-8.56"/>
+            </svg>
+            <p style={{ color: "#6b7280" }}>Verificando sua localização...</p>
+          </div>
+        ) : (
           <>
-            <p
-              style={{
-                margin: "0 0 12px 0",
-                fontSize: "13px",
-                fontWeight: 600,
-                color: "#6b7280",
-                textTransform: "uppercase",
-                letterSpacing: "1px",
-              }}
-            >
+            {errorLocalizacao && (
+              <div style={{ backgroundColor: "#fef2f2", border: "1px solid #f87171", borderRadius: "12px", padding: "16px", marginBottom: "24px", display: "flex", gap: "12px", alignItems: "flex-start" }}>
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#dc2626" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
+                  <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+                  <line x1="12" y1="9" x2="12" y2="13"/>
+                  <line x1="12" y1="17" x2="12.01" y2="17"/>
+                </svg>
+                <p style={{ margin: 0, fontSize: "14px", color: "#991b1b", lineHeight: "1.5" }}>{errorLocalizacao}</p>
+              </div>
+            )}
+
+            <p style={{ margin: "0 0 12px 0", fontSize: "13px", fontWeight: 600, color: "#6b7280", textTransform: "uppercase", letterSpacing: "1px" }}>
               Serviços disponíveis
             </p>
 
@@ -108,7 +165,7 @@ export default function EmitirSenha() {
                 <button
                   key={s.id}
                   onClick={() => emitir(s.id)}
-                  disabled={carregando !== null}
+                  disabled={carregando !== null || coords === null}
                   style={{
                     backgroundColor: "#ffffff",
                     border: `2px solid ${carregando === s.id ? s.cor : "#e5e7eb"}`,
@@ -117,247 +174,40 @@ export default function EmitirSenha() {
                     display: "flex",
                     alignItems: "center",
                     gap: "16px",
-                    cursor: carregando !== null ? "not-allowed" : "pointer",
+                    cursor: (carregando !== null || coords === null) ? "not-allowed" : "pointer",
                     textAlign: "left",
                     transition: "all 0.15s ease",
                     boxShadow: "0 1px 4px rgba(0,0,0,0.05)",
-                    opacity: carregando !== null && carregando !== s.id ? 0.5 : 1,
+                    opacity: (carregando !== null && carregando !== s.id) || coords === null ? 0.5 : 1,
                     width: "100%",
                   }}
-                  onMouseEnter={(e) => {
-                    if (!carregando) {
-                      e.currentTarget.style.borderColor = s.cor;
-                      e.currentTarget.style.boxShadow = `0 4px 16px ${s.cor}22`;
-                    }
-                  }}
-                  onMouseLeave={(e) => {
-                    if (!carregando) {
-                      e.currentTarget.style.borderColor = "#e5e7eb";
-                      e.currentTarget.style.boxShadow = "0 1px 4px rgba(0,0,0,0.05)";
-                    }
-                  }}
                 >
-                  {/* Ícone do serviço */}
-                  <div
-                    style={{
-                      width: "52px",
-                      height: "52px",
-                      borderRadius: "14px",
-                      backgroundColor: s.corClara,
-                      border: `1px solid ${s.corBorda}`,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      color: s.cor,
-                      flexShrink: 0,
-                    }}
-                  >
+                  <div style={{ width: "52px", height: "52px", borderRadius: "14px", backgroundColor: s.corClara, border: `1px solid ${s.corBorda}`, display: "flex", alignItems: "center", justifyContent: "center", color: s.cor, flexShrink: 0 }}>
                     {carregando === s.id ? (
-                      <svg
-                        width="24"
-                        height="24"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke={s.cor}
-                        strokeWidth="2"
-                        style={{ animation: "spin 1s linear infinite" }}
-                      >
-                        <path d="M21 12a9 9 0 11-6.219-8.56"/>
-                      </svg>
+                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke={s.cor} strokeWidth="2" style={{ animation: "spin 1s linear infinite" }}><path d="M21 12a9 9 0 11-6.219-8.56"/></svg>
                     ) : (
                       s.icon
                     )}
                   </div>
 
-                  {/* Título e descrição */}
                   <div style={{ flex: 1 }}>
-                    <p style={{ margin: 0, fontSize: "18px", fontWeight: 700, color: "#111827" }}>
-                      {s.label}
-                    </p>
-                    <p style={{ margin: "2px 0 0", fontSize: "13px", color: "#6b7280" }}>
-                      {s.descricao}
-                    </p>
+                    <p style={{ margin: 0, fontSize: "18px", fontWeight: 700, color: "#111827" }}>{s.label}</p>
+                    <p style={{ margin: "2px 0 0", fontSize: "13px", color: "#6b7280" }}>{s.descricao}</p>
                   </div>
 
-                  {/* Badge de ação */}
-                  <div
-                    style={{
-                      backgroundColor: s.cor,
-                      color: "#ffffff",
-                      borderRadius: "10px",
-                      padding: "8px 18px",
-                      fontSize: "13px",
-                      fontWeight: 700,
-                      flexShrink: 0,
-                    }}
-                  >
+                  <div style={{ backgroundColor: s.cor, color: "#ffffff", borderRadius: "10px", padding: "8px 18px", fontSize: "13px", fontWeight: 700, flexShrink: 0 }}>
                     {carregando === s.id ? "Emitindo..." : "Emitir senha"}
                   </div>
                 </button>
               ))}
             </div>
-
-            {/* Aviso */}
-            <div
-              style={{
-                marginTop: "24px",
-                backgroundColor: "#fefce8",
-                border: "1px solid #fde047",
-                borderRadius: "12px",
-                padding: "14px 18px",
-                display: "flex",
-                gap: "10px",
-                alignItems: "flex-start",
-              }}
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#eab308"
-                strokeWidth="2"
-                style={{ marginTop: "1px", flexShrink: 0 }}
-              >
-                <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
-                <line x1="12" y1="9" x2="12" y2="13"/>
-                <line x1="12" y1="17" x2="12.01" y2="17"/>
-              </svg>
-              <p style={{ margin: 0, fontSize: "13px", color: "#713f12", lineHeight: "1.5" }}>
-                Retire apenas uma senha por vez. Aguarde ser chamado e dirija-se ao guichê indicado.
-              </p>
-            </div>
           </>
-        ) : (
-          /* Senha emitida */
-          <div style={{ animation: "fadeIn 0.4s ease" }}>
-            <p
-              style={{
-                margin: "0 0 12px 0",
-                fontSize: "13px",
-                fontWeight: 600,
-                color: "#6b7280",
-                textTransform: "uppercase",
-                letterSpacing: "1px",
-              }}
-            >
-              Senha emitida
-            </p>
-
-            {/* Card da senha */}
-            <div
-              style={{
-                backgroundColor: "#ffffff",
-                borderRadius: "16px",
-                padding: "40px 24px",
-                textAlign: "center",
-                border: "1px solid #e5e7eb",
-                boxShadow: "0 4px 16px rgba(0,0,0,0.06)",
-                marginBottom: "16px",
-              }}
-            >
-              {/* Badge do serviço */}
-              <span
-                style={{
-                  display: "inline-block",
-                  backgroundColor: senha.servico === "INSS" ? "#eff6ff" : "#f0fdf4",
-                  color: senha.servico === "INSS" ? "#2563eb" : "#16a34a",
-                  border: `1px solid ${senha.servico === "INSS" ? "#bfdbfe" : "#bbf7d0"}`,
-                  borderRadius: "20px",
-                  padding: "4px 16px",
-                  fontSize: "13px",
-                  fontWeight: 700,
-                  marginBottom: "20px",
-                }}
-              >
-                {senha.servico}
-              </span>
-
-              <p style={{ margin: "0 0 8px 0", fontSize: "14px", color: "#6b7280", fontWeight: 500 }}>
-                Sua senha é
-              </p>
-              <p
-                style={{
-                  margin: 0,
-                  fontSize: "80px",
-                  fontWeight: 800,
-                  color: "#111827",
-                  lineHeight: 1,
-                  letterSpacing: "-2px",
-                }}
-              >
-                {senha.numero}
-              </p>
-              <p style={{ margin: "16px 0 0", fontSize: "13px", color: "#9ca3af" }}>
-                Guarde este número e aguarde ser chamado
-              </p>
-            </div>
-
-            {/* Aviso */}
-            <div
-              style={{
-                backgroundColor: "#fefce8",
-                border: "1px solid #fde047",
-                borderRadius: "12px",
-                padding: "14px 18px",
-                display: "flex",
-                gap: "10px",
-                alignItems: "center",
-                marginBottom: "20px",
-              }}
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#eab308"
-                strokeWidth="2"
-                style={{ flexShrink: 0 }}
-              >
-                <circle cx="12" cy="12" r="10"/>
-                <polyline points="12 6 12 12 16 14"/>
-              </svg>
-              <p style={{ margin: 0, fontSize: "13px", color: "#713f12" }}>
-                Acompanhe a fila no painel e fique atento ao seu número.
-              </p>
-            </div>
-
-            {/* Botão emitir outra */}
-            <button
-              onClick={novaSenha}
-              style={{
-                width: "100%",
-                backgroundColor: "#f3f4f6",
-                color: "#374151",
-                border: "1px solid #d1d5db",
-                borderRadius: "12px",
-                padding: "14px",
-                fontSize: "14px",
-                fontWeight: 600,
-                cursor: "pointer",
-              }}
-              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#e5e7eb")}
-              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "#f3f4f6")}
-            >
-              Emitir outra senha
-            </button>
-          </div>
         )}
       </main>
 
       <Footer />
 
-      <style>{`
-        @keyframes fadeIn {
-          from { opacity: 0; transform: translateY(10px); }
-          to   { opacity: 1; transform: translateY(0); }
-        }
-        @keyframes spin {
-          from { transform: rotate(0deg); }
-          to   { transform: rotate(360deg); }
-        }
-      `}</style>
+      <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
     </div>
   );
 }

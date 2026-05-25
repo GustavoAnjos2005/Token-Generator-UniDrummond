@@ -8,8 +8,8 @@ export async function GET() {
     await connectDB();
 
     const [fila, atual] = await Promise.all([
-      Senha.find({ status: "esperando" }).sort({ numero: 1 }).lean(),
-      Senha.findOne({ status: "chamado" }).sort({ numero: -1 }).lean(),
+      Senha.find({ status: "esperando" }).select("numero servico status _id").sort({ numero: 1 }).lean(),
+      Senha.findOne({ status: "chamado" }).select("numero servico status _id").sort({ numero: -1 }).lean(),
     ]);
 
     return NextResponse.json({ fila, atual });

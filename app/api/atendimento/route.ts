@@ -1,17 +1,31 @@
+import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import Senha from "@/models/Senha";
 
 export async function POST() {
-  await connectDB();
+  try {
+    await connectDB();
 
-  const senha = await Senha.findOne({ status: "esperando" }).sort({ numero: 1 });
+    // Update previous "chamado" to "atendido"
+    await Senha.updateMany({ status: "chamado" }, { status: "atendido" });
 
-  if (!senha) {
-    return Response.json({ error: "Sem fila" });
+    // Use findOneAndUpdate to prevent race conditions and bypass validation of old missing fields
+    const senha = await Senha.findOneAndUpdate(
+      { status: "esperando" },
+      { $set: { status: "chamado" } },
+      { sort: { numero: 1 }, new: true }
+    );
+
+    if (!senha) {
+      return NextResponse.json({ error: "Sem fila" }, { status: 404 });
+    }
+
+    return NextResponse.json(senha);
+  } catch (error: any) {
+    console.error("[POST /api/atendimento]", error);
+    return NextResponse.json(
+      { error: "Erro interno no servidor", details: error.message },
+      { status: 500 }
+    );
   }
-
-  senha.status = "chamado";
-  await senha.save();
-
-  return Response.json(senha);
 }

@@ -39,7 +39,7 @@ const segmentos = [
     ),
   },
   {
-    href: "/painel",
+    href: "/admin",
     titulo: "Painel do Atendente",
     descricao: "Acesso restrito ao atendente",
     buttonLabel: "Acessar",

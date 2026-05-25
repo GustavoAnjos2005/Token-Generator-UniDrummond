@@ -6,6 +6,7 @@ export interface ISenha extends Document {
   numero: number;
   servico: string;
   status: StatusSenha;
+  userId: string;
   criadoEm: Date;
 }
 
@@ -25,6 +26,10 @@ const SenhaSchema = new mongoose.Schema<ISenha>(
       enum: ["esperando", "chamado", "atendido"] as StatusSenha[],
       default: "esperando",
     },
+    userId: {
+      type: String,
+      required: true,
+    },
     criadoEm: {
       type: Date,
       default: Date.now,
@@ -35,6 +40,7 @@ const SenhaSchema = new mongoose.Schema<ISenha>(
 // Índices definidos fora das opções do Schema
 SenhaSchema.index({ numero: -1 });
 SenhaSchema.index({ status: 1, numero: 1 });
+SenhaSchema.index({ userId: 1 });
 
 const Senha: Model<ISenha> =
   mongoose.models.Senha ?? mongoose.model<ISenha>("Senha", SenhaSchema);
